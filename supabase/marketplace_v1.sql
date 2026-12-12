@@ -162,3 +162,16 @@ grant select on public.sb_marketplace_orders,public.sb_marketplace_order_items t
 drop policy if exists sb_sellers_public_for_published on public.sb_sellers;
 create policy sb_sellers_public_for_published on public.sb_sellers for select to anon,authenticated using(exists(select 1 from public.sb_marketplace_products p where p.seller_id=id and p.status='published'));
 grant select on public.sb_sellers to anon,authenticated;
+
+
+-- Marketplace moderation is available only to users whose trusted app_metadata.role is "admin".
+drop policy if exists sb_admin_sellers_read on public.sb_sellers;
+create policy sb_admin_sellers_read on public.sb_sellers for select to authenticated using(coalesce(auth.jwt()->'app_metadata'->>'role'='admin',false));
+drop policy if exists sb_admin_sellers_update on public.sb_sellers;
+create policy sb_admin_sellers_update on public.sb_sellers for update to authenticated using(coalesce(auth.jwt()->'app_metadata'->>'role'='admin',false)) with check(coalesce(auth.jwt()->'app_metadata'->>'role'='admin',false));
+drop policy if exists sb_admin_products_read on public.sb_marketplace_products;
+create policy sb_admin_products_read on public.sb_marketplace_products for select to authenticated using(coalesce(auth.jwt()->'app_metadata'->>'role'='admin',false));
+drop policy if exists sb_admin_products_update on public.sb_marketplace_products;
+create policy sb_admin_products_update on public.sb_marketplace_products for update to authenticated using(coalesce(auth.jwt()->'app_metadata'->>'role'='admin',false)) with check(coalesce(auth.jwt()->'app_metadata'->>'role'='admin',false));
+grant update(verification_status) on public.sb_sellers to authenticated;
+grant update(status) on public.sb_marketplace_products to authenticated;
