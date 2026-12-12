@@ -175,3 +175,22 @@ drop policy if exists sb_admin_products_update on public.sb_marketplace_products
 create policy sb_admin_products_update on public.sb_marketplace_products for update to authenticated using(coalesce(auth.jwt()->'app_metadata'->>'role'='admin',false)) with check(coalesce(auth.jwt()->'app_metadata'->>'role'='admin',false));
 grant update(verification_status) on public.sb_sellers to authenticated;
 grant update(status) on public.sb_marketplace_products to authenticated;
+
+
+-- Prevent an administrator from publishing a product until its seller is approved.
+create or replace function public.sb_protect_marketplace_moderation()
+returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
+declare is_admin boolean := coalesce(auth.jwt()->'app_metadata'->>'role'='admin',false);
+begin
+ if tg_table_name='sb_sellers' then
+  if tg_op='INSERT' then new.verification_status:='pending';
+  elsif not is_admin then new.verification_status:=old.verification_status; end if;
+ elsif tg_table_name='sb_marketplace_products' then
+  if tg_op='INSERT' then new.status:='pending';
+  elsif not is_admin then new.status:=old.status;
+  elsif new.status='published' and not exists(select 1 from public.sb_sellers s where s.id=new.seller_id and s.verification_status='approved') then
+   raise exception 'Approve this seller before publishing products';
+  end if;
+ end if;
+ return new;
+end $$;
