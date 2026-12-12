@@ -125,3 +125,35 @@ begin
 end $$;
 revoke all on function public.sb_create_marketplace_order(text,text,text,text,text,jsonb,numeric) from public;
 grant execute on function public.sb_create_marketplace_order(text,text,text,text,text,jsonb,numeric) to authenticated;
+
+
+-- Tighten seller/admin permissions. Only a trusted project admin can approve sellers/listings.
+create or replace function public.sb_protect_marketplace_moderation()
+returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
+declare is_admin boolean := coalesce(auth.jwt()->'app_metadata'->>'role'='admin',false);
+begin
+ if tg_table_name='sb_sellers' then
+  if tg_op='INSERT' then new.verification_status:='pending';
+  elsif not is_admin then new.verification_status:=old.verification_status; end if;
+ elsif tg_table_name='sb_marketplace_products' then
+  if tg_op='INSERT' then new.status:='pending';
+  elsif not is_admin then new.status:=old.status; end if;
+ end if;
+ return new;
+end $$;
+drop trigger if exists sb_seller_moderation_guard on public.sb_sellers;
+create trigger sb_seller_moderation_guard before insert or update on public.sb_sellers for each row execute function public.sb_protect_marketplace_moderation();
+drop trigger if exists sb_product_moderation_guard on public.sb_marketplace_products;
+create trigger sb_product_moderation_guard before insert or update on public.sb_marketplace_products for each row execute function public.sb_protect_marketplace_moderation();
+drop policy if exists sb_products_owner_read on public.sb_marketplace_products;
+create policy sb_products_owner_read on public.sb_marketplace_products for select to authenticated using(user_id=auth.uid());
+drop policy if exists sb_orders_seller_read on public.sb_marketplace_orders;
+create policy sb_orders_seller_read on public.sb_marketplace_orders for select to authenticated using(exists(select 1 from public.sb_marketplace_order_items i join public.sb_sellers s on s.id=i.seller_id where i.order_id=id and s.user_id=auth.uid()));
+drop policy if exists sb_orders_seller_update on public.sb_marketplace_orders;
+create policy sb_orders_seller_update on public.sb_marketplace_orders for update to authenticated using(exists(select 1 from public.sb_marketplace_order_items i join public.sb_sellers s on s.id=i.seller_id where i.order_id=id and s.user_id=auth.uid())) with check(exists(select 1 from public.sb_marketplace_order_items i join public.sb_sellers s on s.id=i.seller_id where i.order_id=id and s.user_id=auth.uid()));
+revoke update on public.sb_sellers from authenticated;
+grant update(business_name,phone,email,town,county,description) on public.sb_sellers to authenticated;
+revoke update on public.sb_marketplace_products from authenticated;
+grant update(title,description,category_id,part_number,condition,quality,price_kes,stock,image_url,location,updated_at) on public.sb_marketplace_products to authenticated;
+grant update(order_status) on public.sb_marketplace_orders to authenticated;
+grant select on public.sb_marketplace_orders,public.sb_marketplace_order_items to authenticated;
