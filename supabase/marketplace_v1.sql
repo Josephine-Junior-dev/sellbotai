@@ -157,3 +157,8 @@ revoke update on public.sb_marketplace_products from authenticated;
 grant update(title,description,category_id,part_number,condition,quality,price_kes,stock,image_url,location,updated_at) on public.sb_marketplace_products to authenticated;
 grant update(order_status) on public.sb_marketplace_orders to authenticated;
 grant select on public.sb_marketplace_orders,public.sb_marketplace_order_items to authenticated;
+
+
+drop policy if exists sb_sellers_public_for_published on public.sb_sellers;
+create policy sb_sellers_public_for_published on public.sb_sellers for select to anon,authenticated using(exists(select 1 from public.sb_marketplace_products p where p.seller_id=id and p.status='published'));
+grant select on public.sb_sellers to anon,authenticated;
