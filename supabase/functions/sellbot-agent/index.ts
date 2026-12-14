@@ -1,49 +1,40 @@
-// SELLBOT AI server-side sales assistant + public-web research.
+// SELLBOT AI sourcing agent and authenticated Groq assistant.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-const cors={ "Access-Control-Allow-Origin":"*", "Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods":"POST, OPTIONS" };
-const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}});
+const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,x-client-info,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS"};
+const out=(x:any,s=200)=>new Response(JSON.stringify(x),{status:s,headers:{...cors,"Content-Type":"application/json"}});
 Deno.serve(async req=>{
  if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
- if(req.method!=="POST")return json({error:"POST required"},405);
- const url=Deno.env.get("SUPABASE_URL")!;
- const anon=Deno.env.get("SUPABASE_ANON_KEY") || (()=>{try{return JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS")||"{}").default}catch{return ""}})();
- const service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || (()=>{try{return JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")||"{}").default}catch{return ""}})();
- if(!url||!anon)return json({error:"Supabase function environment is incomplete."},500);
- const auth=req.headers.get("Authorization"); if(!auth)return json({error:"Sign in required"},401);
- const userClient=createClient(url,anon,{global:{headers:{Authorization:auth}}});
- const {data:{user},error:userErr}=await userClient.auth.getUser(); if(userErr||!user)return json({error:"Invalid session"},401);
- const admin=user.app_metadata?.role==="admin";
- let body:any;try{body=await req.json()}catch{return json({error:"Invalid JSON"},400)}
- const mode=String(body.mode||"chat"), q=String(body.query||"").trim();
- if(!q||q.length>1500)return json({error:"Enter a request (maximum 1,500 characters)."},400);
- if((mode==="buyer_discovery"||mode==="supplier_discovery")&&!admin)return json({error:"Owner access required"},403);
- const groqKey=Deno.env.get("GROQ_API_KEY") || Deno.env.get("GROQ_API");
- const searchKey=Deno.env.get("SERPER_API_KEY");
- let webResults:any[]=[];
- if(mode==="buyer_discovery"||mode==="supplier_discovery"){
-   if(!searchKey)return json({error:"SERPER_API_KEY is not configured in Supabase Edge Function secrets."},503);
-   const country=String(body.country||"Kenya");
-   const searchQuery=mode==="buyer_discovery"
-    ? `public business listings truck fleet transport logistics construction companies garages ${q} ${country}`
-    : `heavy truck spare parts supplier ${q} ${country} official website`;
-   const sr=await fetch("https://google.serper.dev/search",{method:"POST",headers:{"X-API-KEY":searchKey,"Content-Type":"application/json"},body:JSON.stringify({q:searchQuery,num:10})});
-   if(!sr.ok)return json({error:"Public search provider returned an error",status:sr.status},502);
-   const data=await sr.json(); webResults=(data.organic||[]).slice(0,10).map((x:any)=>({title:x.title,url:x.link,snippet:x.snippet}));
-   if(mode==="buyer_discovery"){
-    if(!service)return json({error:"Supabase server-side secret key is unavailable."},500); const svc=createClient(url,service);
-    const rows=webResults.map((x:any)=>({business_name:x.title,website:x.url,source_url:x.url,source_name:"Public web search",search_query:searchQuery,country, business_type:"Potential commercial buyer",fit_score:35,buying_signal:x.snippet||"Public business listing; purchasing intent not verified",review_status:"needs_review"}));
-    if(rows.length)await svc.from("sb_buyer_prospects").insert(rows);
-   }
+ if(req.method!=="POST")return out({error:"POST required"},405);
+ let b:any;try{b=await req.json()}catch{return out({error:"Invalid JSON"},400)}
+ const url=Deno.env.get("SUPABASE_URL")||"",service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||Deno.env.get("SUPABASE_SECRET_KEY")||"";
+ if(!url)return out({error:"Supabase URL missing"},500);
+ if(b.mode==="source_part"){
+  const id=String(b.lead_id||"");if(!/^[0-9a-f-]{36}$/i.test(id))return out({error:"Valid request ID required"},400);
+  if(!service)return out({error:"Server-side database secret unavailable"},503);
+  const db=createClient(url,service),{data:lead,error}=await db.from("sb_sales_leads").select("*").eq("id",id).maybeSingle();
+  if(error||!lead)return out({error:"Part request not found"},404);
+  const key=Deno.env.get("SERPER_API_KEY")||"";
+  if(!key){await db.from("sb_owner_notifications").insert({notification_type:"sourcing_setup_needed",title:"External supplier search needs setup",message:"Request saved for "+lead.part_needed+". Configure SERPER_API_KEY in Edge Function secrets.",lead_id:id});return out({status:"queued",message:"Request saved. The sourcing desk was notified; external search is awaiting configuration."});}
+  const term=[lead.truck_make,lead.truck_model,lead.part_needed,lead.part_number||"","truck spare parts supplier"].join(" ");
+  const search=async(region:string)=>{const q=term+(region==="Kenya"?" Kenya":" international supplier");const r=await fetch("https://google.serper.dev/search",{method:"POST",headers:{"X-API-KEY":key,"Content-Type":"application/json"},body:JSON.stringify({q,num:8})});if(!r.ok)throw new Error("Search provider status "+r.status);const j=await r.json();return (j.organic||[]).slice(0,8).map((x:any)=>({lead_id:id,supplier_name:String(x.title||"Supplier listing").slice(0,200),country:region,product_title:String(x.title||"").slice(0,300),source_url:x.link||null,snippet:String(x.snippet||"").slice(0,1000),stock_claim:"unknown",confidence:20,verification_status:"unverified"}));};
+  try{
+   const local=await search("Kenya");
+   if(local.length){await db.from("sb_sourcing_findings").insert(local);await db.from("sb_sales_leads").update({kenya_search_status:"found"}).eq("id",id);await db.from("sb_owner_notifications").insert({notification_type:"kenya_possible_matches",title:"Possible Kenyan suppliers found",message:local.length+" public listings for "+lead.part_needed+". All are unverified; contact suppliers to confirm stock, price and fitment.",lead_id:id});return out({status:"kenya_possible",message:"Possible Kenyan supplier leads found. Our sourcing desk will verify stock, price and truck fitment before sending a quotation."});}
+   await db.from("sb_sales_leads").update({kenya_search_status:"not_found"}).eq("id",id);
+   const foreign=await search("International");if(foreign.length)await db.from("sb_sourcing_findings").insert(foreign);
+   await db.from("sb_sales_leads").update({international_search_status:foreign.length?"found":"not_found"}).eq("id",id);
+   await db.from("sb_owner_notifications").insert({notification_type:"international_sourcing",title:"International sourcing discovery",message:"No Kenyan public listing found for "+lead.part_needed+". "+foreign.length+" international candidates found. All require manual verification.",lead_id:id});
+   return out({status:"international_possible",message:"No Kenyan public supplier listing was found. SELLBOT AI has searched internationally and notified the sourcing desk. Stock is not confirmed."});
+  }catch(e){await db.from("sb_owner_notifications").insert({notification_type:"sourcing_error",title:"Automatic sourcing needs attention",message:String(e).slice(0,300),lead_id:id});return out({status:"queued",message:"Request saved and sourcing desk notified. Automatic search needs attention."});}
  }
- if(!groqKey)return json({error:"GROQ_API_KEY is not configured in Supabase Edge Function secrets.",web_results:webResults},503);
- if(!service)return json({error:"Supabase server-side secret key is unavailable. Check the project Edge Function runtime secrets."},500);
- const system=`You are SELLBOT AI, a careful heavy commercial truck spare-parts sales assistant for Kenya. Focus on HOWO/Sinotruk, FAW, Shacman, Foton, Dongfeng, Beiben, Scania, Volvo, Mercedes-Benz Actros, Isuzu, Hino, Fuso, MAN, UD, Tata, Ashok Leyland, Iveco, Renault and DAF. Never invent stock, supplier prices, part numbers, customers, compatibility or delivery promises. Treat search snippets as unverified leads, not proof. Ask for exact model/year/chassis or OEM number when needed. Kenya payment options are cash on delivery or M-Pesa on delivery; do not claim online payment is active. State that fitment and stock require supplier confirmation. Be concise and commercially helpful.`;
- const messages=[{role:"system",content:system},{role:"user",content:mode==="chat"?q:`Task: ${mode}. Request: ${q}. Public web results (unverified): ${JSON.stringify(webResults)}. Summarize candidates and clearly identify what needs manual verification.`}];
- const model=Deno.env.get("GROQ_MODEL") || "llama-3.3-70b-versatile";
- const ai=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":`Bearer ${groqKey}`,"Content-Type":"application/json"},body:JSON.stringify({model,messages,temperature:0.25,max_tokens:900})});
- if(!ai.ok){const detail=await ai.text();return json({error:"Groq AI request failed",provider_status:ai.status,details:detail.slice(0,500),web_results:webResults},502);}
- const result=await ai.json();const answer=result.choices?.[0]?.message?.content||"I could not prepare a response.";
- const svc=createClient(url,service);
- await svc.from("sb_ai_conversations").insert([{user_id:user.id,role:"user",message:q},{user_id:user.id,role:"assistant",message:answer}]);
- return json({answer,web_results:webResults,disclaimer:"Public search results and supplier availability are not verified until a supplier confirms them."});
+ const auth=req.headers.get("Authorization");if(!auth)return out({error:"Sign in required"},401);
+ const anon=Deno.env.get("SUPABASE_ANON_KEY")||Deno.env.get("SUPABASE_PUBLISHABLE_KEY")||"";
+ const client=createClient(url,anon,{global:{headers:{Authorization:auth}}});
+ const {data:{user}}=await client.auth.getUser();if(!user)return out({error:"Invalid session"},401);
+ if(!b.query||String(b.query).length>1500)return out({error:"Enter a request"},400);
+ if(["buyer_discovery","supplier_discovery"].includes(b.mode)&&user.app_metadata?.role!=="admin")return out({error:"Owner access required"},403);
+ const groq=Deno.env.get("GROQ_API_KEY")||Deno.env.get("GROQ_API")||"";if(!groq)return out({error:"GROQ_API_KEY is not configured"},503);
+ const ai=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+groq,"Content-Type":"application/json"},body:JSON.stringify({model:Deno.env.get("GROQ_MODEL")||"llama-3.3-70b-versatile",messages:[{role:"system",content:"You are SELLBOT AI, a heavy truck parts assistant. Never invent stock, prices or fitment. Public listings are unverified."},{role:"user",content:String(b.query)}],temperature:.25,max_tokens:800})});
+ if(!ai.ok)return out({error:"Groq AI request failed",provider_status:ai.status,details:(await ai.text()).slice(0,300)},502);
+ const j=await ai.json();return out({answer:j.choices?.[0]?.message?.content||"No response.",disclaimer:"Stock, price and compatibility require supplier confirmation."});
 });
