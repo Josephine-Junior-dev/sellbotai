@@ -14,7 +14,7 @@
  document.addEventListener('DOMContentLoaded',()=>{
   $('#aiChatForm')?.addEventListener('submit',async e=>{
    e.preventDefault();const form=e.currentTarget,btn=form.querySelector('button'),box=$('#aiChatReply');
-   btn.disabled=true;box.textContent='SELLBOT AI is preparing your response…';
+   btn.disabled=true;box.textContent='TruckParts AI is preparing your response…';
    try{const data=await invoke({mode:'chat',query:form.elements.query.value});box.textContent=data.answer+'\n\n'+(data.disclaimer||'');}
    catch(err){box.textContent='AI assistant not connected: '+err.message;}
    finally{btn.disabled=false;}
