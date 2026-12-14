@@ -1,11 +1,11 @@
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const cfg=window.SELLBOT_CONFIG||{},sb=window.supabase?.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY);
+const cfg=window.SELLBOT_CONFIG||{},sb=window.supabase?.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY);window.sb=sb;
 const money=n=>'KSh '+Number(n||0).toLocaleString('en-KE',{maximumFractionDigits:2});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const state={user:null,seller:null,makes:[],models:[],categories:[],products:[],cart:JSON.parse(localStorage.getItem('sb_market_cart')||'[]')};
 function toast(s){let n=$('#toast');if(!n){n=document.createElement('div');n.id='toast';n.style.cssText='position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:999;background:#173c32;color:white;padding:12px 16px;border-radius:12px;max-width:90vw';document.body.append(n)}n.textContent=s;clearTimeout(toast.t);toast.t=setTimeout(()=>n.remove(),3500)}
-function section(id){$$('.section').forEach(x=>x.classList.toggle('active',x.id===id));$$('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.section===id));if(id==='cart')renderCart();if(id==='myorders')loadOrders();if(id==='sell')loadSeller();if(id==='admin')loadAdmin()}
+function section(id){$$('.section').forEach(x=>x.classList.toggle('active',x.id===id));$$('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.section===id));if(id==='cart')renderCart();if(id==='myorders')loadOrders();if(id==='sell')loadSeller();if(id==='admin')loadAdmin();if(id==='salesdesk'&&window.loadSellbotSalesDesk)window.loadSellbotSalesDesk() }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-section]');if(b)section(b.dataset.section)});
 function requireAuth(){if(!state.user){section('auth');toast('Please sign in or create an account first.');return false}return true}
 function saveCart(){localStorage.setItem('sb_market_cart',JSON.stringify(state.cart));$('#cartCount').textContent=state.cart.reduce((a,x)=>a+x.quantity,0)}
