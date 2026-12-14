@@ -7,7 +7,7 @@
   const {data:{session}}=await db().auth.getSession();
   if(!session)throw new Error('Please sign in before using the AI assistant.');
   const {data,error}=await db().functions.invoke('sellbot-agent',{body:payload});
-  if(error)throw new Error(error.message||'AI service is unavailable.');
+  if(error){let detail='';try{const response=error.context;if(response){const body=await response.clone().json();detail=body.error||body.message||JSON.stringify(body);if(body.provider_status)detail+=' (provider status '+body.provider_status+')';if(body.details)detail+=': '+body.details;}}catch{}throw new Error(detail||error.message||'AI service is unavailable.');}
   if(data?.error)throw new Error(data.error);
   return data;
  }
