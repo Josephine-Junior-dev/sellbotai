@@ -14,3 +14,10 @@ Set secrets in Supabase Edge Function secrets (never in config.js/browser):
 Supabase supplies SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY to Edge Functions. Never expose service role key in browser.
 ## External services not magically activated
 A valid Groq and Serper account/key, function deployment, WhatsApp Business Platform credentials and supplier-authorized inventory feeds are required. Buyer candidates are saved for manual review; do not auto-message prospects. WhatsApp outbound requires approved templates/opt-in. Inventory is live only when a supplier API/feed or recent supplier confirmation exists.
+
+## WhatsApp Business messaging
+Deploy `supabase/functions/whatsapp-template-send/index.ts` as `whatsapp-template-send`.
+Set Edge Function secrets:
+- `WHATSAPP_ACCESS_TOKEN`
+- `WHATSAPP_PHONE_NUMBER_ID`
+The function checks the lead's recorded contact consent and requires an admin session. It sends approved WhatsApp templates only. Create and approve a Meta WhatsApp message template whose body has three text placeholders: customer name, requested part, and truck make/model. This does not scrape WhatsApp or send unsolicited bulk messages.
