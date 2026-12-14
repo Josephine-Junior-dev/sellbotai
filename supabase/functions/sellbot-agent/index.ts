@@ -51,16 +51,16 @@ Deno.serve(async req=>{
    });
    if(!resp.ok)throw new Error("Public web search returned "+resp.status+" for "+m.country);
    const html=await resp.text();
-   const anchors=[...html.matchAll(/<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\\s\\S]*?)<\\/a>/gi)];
+   const anchors=[...html.matchAll(/<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)];
    const rows=anchors.slice(0,8).map((a:any)=>{
     let href=decodeHtml(a[1]);
     try{const u=new URL(href);const redirected=u.searchParams.get("uddg");if(redirected)href=redirected;}catch{}
-    const title=clean(decodeHtml(a[2].replace(/<[^>]+>/g," ").replace(/\\s+/g," ")),300);
+    const title=clean(decodeHtml(a[2].replace(/<[^>]+>/g," ").replace(/\s+/g," ")),300);
     const tail=html.slice(a.index||0,(a.index||0)+2200);
-    const sn=tail.match(/class="[^"]*result__snippet[^"]*"[^>]*>([\\s\\S]*?)<\\/(?:a|div)>/i);
-    if(!/^https?:\\/\\//i.test(href)||!title)return null;
+    const sn=tail.match(/class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|div)>/i);
+    if(!/^https?:\/\//i.test(href)||!title)return null;
     return {lead_id:id,supplier_name:title,country:m.country,product_title:title,
-     source_url:clean(href,1000),snippet:clean(decodeHtml((sn?.[1]||"").replace(/<[^>]+>/g," ").replace(/\\s+/g," ")),1000),
+     source_url:clean(href,1000),snippet:clean(decodeHtml((sn?.[1]||"").replace(/<[^>]+>/g," ").replace(/\s+/g," ")),1000),
      stock_claim:"unknown",confidence:20,verification_status:"unverified"};
    }).filter(Boolean);
    return rows.slice(0,6);
