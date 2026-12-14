@@ -70,7 +70,7 @@
   document.getElementById('catalogRequestForm')?.addEventListener('submit',async e=>{
    e.preventDefault();const form=e.currentTarget;
    const {data:{user}}=await window.sb.auth.getUser();
-   if(!user){alert('Please sign in or create an account before requesting a quote.');document.getElementById('catalogRequestModal').classList.add('hidden');document.querySelector('[data-section="auth"]')?.click();return}
+   if(!user){alert('Please sign in or create an account before requesting a quote.');document.getElementById('catalogRequestModal').classList.add('hidden');document.getElementById('authOpen')?.click();return}
    const f=Object.fromEntries(new FormData(form)),p=products[Number(f.product_index)];
    if(!p)return;
    const payload={customer_user_id:user.id,customer_name:f.customer_name.trim(),customer_phone:f.customer_phone.trim(),customer_email:f.customer_email||user.email||null,supplier_name:p.supplier,product_name:p.name,part_number:p.sku,category:p.category,listed_fitment:p.fit,source_url:p.url,truck_make:f.truck_make||null,truck_model:f.truck_model||null,truck_year:f.truck_year||null,chassis_number:f.chassis_number||null,quantity:Number(f.quantity||1),customer_notes:f.customer_notes||null,listed_price_kes:p.price||null};
