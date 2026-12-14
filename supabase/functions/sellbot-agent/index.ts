@@ -1,4 +1,4 @@
-// SELLBOT AI — global, event-driven sourcing and authenticated AI sales assistant.
+// TruckParts AI — global, event-driven sourcing and authenticated AI sales assistant.
 // Public customer requests trigger sourcing immediately. Public web listings are candidates,
 // never proof of stock, price, seller legitimacy, or vehicle fitment.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -61,7 +61,7 @@ Deno.serve(async req=>{
    }).eq("id",id);
    await db.from("sb_owner_notifications").insert({
     notification_type:"global_sourcing_complete",
-    title:"SELLBOT global supplier search completed",
+    title:"TruckParts global supplier search completed",
     message:"Request: "+lead.part_needed+" for "+lead.truck_make+" "+(lead.truck_model||"")+". "+kenya+" Kenyan and "+international+" international public supplier candidates found across "+MARKETS.length+" markets. "+failures+" market searches failed. All candidates are unverified; supplier confirmation is required for stock, price, condition and fitment.",
     lead_id:id
    });
@@ -81,7 +81,7 @@ Deno.serve(async req=>{
  if(["buyer_discovery","supplier_discovery"].includes(b.mode)&&user.app_metadata?.role!=="admin")return out({error:"Owner access required"},403);
  const groq=Deno.env.get("GROQ_API_KEY")||Deno.env.get("GROQ_API")||"";
  if(!groq)return out({error:"GROQ_API_KEY is not configured"},503);
- const system="You are SELLBOT AI, an international heavy-commercial vehicle spare-parts sourcing and sales assistant. Cover Kenya, East Africa and global supplier markets. Support Mercedes-Benz Actros, HOWO/Sinotruk, Scania, Volvo, MAN, DAF, Iveco, Renault Trucks, Freightliner, Isuzu, Fuso, Hino, FAW, Shacman and Dongfeng. Never invent stock, prices, part numbers, seller contacts, delivery times or compatibility. Distinguish public supplier leads from verified suppliers. Ask for chassis/VIN or OEM number when needed. Explain that live stock and fitment require supplier confirmation.";
+ const system="You are TruckParts AI, an international heavy-commercial vehicle spare-parts sourcing and sales assistant. Cover Kenya, East Africa and global supplier markets. Support Mercedes-Benz Actros, HOWO/Sinotruk, Scania, Volvo, MAN, DAF, Iveco, Renault Trucks, Freightliner, Isuzu, Fuso, Hino, FAW, Shacman and Dongfeng. Never invent stock, prices, part numbers, seller contacts, delivery times or compatibility. Distinguish public supplier leads from verified suppliers. Ask for chassis/VIN or OEM number when needed. Explain that live stock and fitment require supplier confirmation.";
  const ai=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+groq,"Content-Type":"application/json"},body:JSON.stringify({model:Deno.env.get("GROQ_MODEL")||"llama-3.3-70b-versatile",messages:[{role:"system",content:system},{role:"user",content:String(b.query)}],temperature:.2,max_tokens:900})});
  if(!ai.ok)return out({error:"Groq AI request failed",provider_status:ai.status,details:(await ai.text()).slice(0,300)},502);
  const j=await ai.json();return out({answer:j.choices?.[0]?.message?.content||"No response.",disclaimer:"Supplier listings are leads, not confirmed inventory. Confirm stock, price, condition, shipping and exact fitment before payment."});
