@@ -148,9 +148,9 @@ create trigger sb_product_moderation_guard before insert or update on public.sb_
 drop policy if exists sb_products_owner_read on public.sb_marketplace_products;
 create policy sb_products_owner_read on public.sb_marketplace_products for select to authenticated using(user_id=auth.uid());
 drop policy if exists sb_orders_seller_read on public.sb_marketplace_orders;
-create policy sb_orders_seller_read on public.sb_marketplace_orders for select to authenticated using(exists(select 1 from public.sb_marketplace_order_items i join public.sb_sellers s on s.id=i.seller_id where i.order_id=id and s.user_id=auth.uid()));
+create policy sb_orders_seller_read on public.sb_marketplace_orders for select to authenticated using(exists(select 1 from public.sb_marketplace_order_items i join public.sb_sellers s on s.id=i.seller_id where i.order_id=public.sb_marketplace_orders.id and s.user_id=auth.uid()));
 drop policy if exists sb_orders_seller_update on public.sb_marketplace_orders;
-create policy sb_orders_seller_update on public.sb_marketplace_orders for update to authenticated using(exists(select 1 from public.sb_marketplace_order_items i join public.sb_sellers s on s.id=i.seller_id where i.order_id=id and s.user_id=auth.uid())) with check(exists(select 1 from public.sb_marketplace_order_items i join public.sb_sellers s on s.id=i.seller_id where i.order_id=id and s.user_id=auth.uid()));
+create policy sb_orders_seller_update on public.sb_marketplace_orders for update to authenticated using(exists(select 1 from public.sb_marketplace_order_items i join public.sb_sellers s on s.id=i.seller_id where i.order_id=public.sb_marketplace_orders.id and s.user_id=auth.uid())) with check(exists(select 1 from public.sb_marketplace_order_items i join public.sb_sellers s on s.id=i.seller_id where i.order_id=public.sb_marketplace_orders.id and s.user_id=auth.uid()));
 revoke update on public.sb_sellers from authenticated;
 grant update(business_name,phone,email,town,county,description) on public.sb_sellers to authenticated;
 revoke update on public.sb_marketplace_products from authenticated;
@@ -160,7 +160,7 @@ grant select on public.sb_marketplace_orders,public.sb_marketplace_order_items t
 
 
 drop policy if exists sb_sellers_public_for_published on public.sb_sellers;
-create policy sb_sellers_public_for_published on public.sb_sellers for select to anon,authenticated using(exists(select 1 from public.sb_marketplace_products p where p.seller_id=id and p.status='published'));
+create policy sb_sellers_public_for_published on public.sb_sellers for select to anon,authenticated using(exists(select 1 from public.sb_marketplace_products p where p.seller_id=public.sb_sellers.id and p.status='published'));
 grant select on public.sb_sellers to anon,authenticated;
 
 
