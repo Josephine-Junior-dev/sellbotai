@@ -26,6 +26,12 @@
  ];
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const money=n=>'KSh '+Number(n).toLocaleString('en-KE');
+ function renderFeatured(){
+  const root=document.getElementById('featuredTruckParts');if(!root)return;
+  const start=window.__truckPartsFeaturedStart||0;
+  const picks=Array.from({length:4},(_,i)=>({...products[(start+i)%products.length],index:(start+i)%products.length}));
+  root.innerHTML=picks.map(p=>'<article class="featured-truck-card"><div class="featured-truck-photo">'+(p.image?'<img loading="lazy" src="'+esc(p.image)+'" alt="'+esc(p.name)+'" onerror="this.outerHTML=\'<span class=\\\'part-icon\\\'>⚙</span>\'">':'<span class="part-icon">⚙</span>')+'</div><div class="featured-truck-info"><span class="tag">'+esc(p.category)+'</span><h4>'+esc(p.name)+'</h4><div class="muted small">'+esc(p.supplier)+' · '+esc(p.sku)+'</div><div class="price">'+(p.price?money(p.price):'Request price')+'</div><button class="btn" type="button" data-catalog-request="'+p.index+'">Check availability</button></div></article>').join('');
+ }
  function render(){
   const root=document.getElementById('supplierCatalogProducts');if(!root)return;
   const q=(document.getElementById('supplierCatalogSearch')?.value||'').trim().toLowerCase();
@@ -54,7 +60,7 @@
  document.addEventListener('DOMContentLoaded',()=>{
   ['supplierCatalogSearch','supplierCatalogFilter','supplierCategoryFilter'].forEach(id=>document.getElementById(id)?.addEventListener('input',render));
   ['supplierCatalogFilter','supplierCategoryFilter'].forEach(id=>document.getElementById(id)?.addEventListener('change',render));
-  render();
+  render();renderFeatured();\n  setInterval(()=>{window.__truckPartsFeaturedStart=((window.__truckPartsFeaturedStart||0)+4)%products.length;renderFeatured();},7000);
   document.addEventListener('click',async e=>{
    const request=e.target.closest('[data-catalog-request]');if(request){openRequest(request.dataset.catalogRequest);return}
    if(e.target.closest('[data-catalog-close]')){document.getElementById('catalogRequestModal')?.classList.add('hidden');return}
