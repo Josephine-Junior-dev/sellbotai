@@ -92,3 +92,18 @@ begin new.updated_at=now(); return new; end $$;
 drop trigger if exists sb_sales_lead_updated_at on public.sb_sales_leads;
 create trigger sb_sales_lead_updated_at before update on public.sb_sales_leads
  for each row execute function public.sb_sales_lead_updated_at();
+
+-- Public visitors may submit requests but cannot set internal sales/search outcomes.
+create or replace function public.sb_lock_public_sales_lead_fields()
+returns trigger language plpgsql set search_path=public,pg_temp as $$
+begin
+ new.lead_status:='new';
+ new.kenya_search_status:='not_checked';
+ new.international_search_status:='not_checked';
+ new.owner_notes:=null;
+ new.lead_source:='website';
+ return new;
+end $$;
+drop trigger if exists sb_lock_public_sales_lead_fields on public.sb_sales_leads;
+create trigger sb_lock_public_sales_lead_fields before insert on public.sb_sales_leads
+ for each row execute function public.sb_lock_public_sales_lead_fields();
