@@ -113,8 +113,26 @@ Deno.serve(async req=>{
    }
    return out({answer,web_results:unique,results_saved:unique.length,disclaimer:"Public web results are unverified research leads, not confirmed buyers, suppliers, stock or permission to contact."});
   }
-  const answer=await callGroq([{role:"system",content:system},{role:"user",content:query}]);
+  const answer=await callGroq([{role:"system",content:system+" When a customer asks you to find, locate, source, buy or price a specific part, do not stop at asking follow-up questions. Use the details already provided to begin public supplier discovery immediately. Ask only for missing details needed for final fitment verification, and explain that search leads are not verified stock."},{role:"user",content:query}]);
+  // Automatically search the web when the customer is trying to find/source a part.
+  const wantsPartSearch=/(find|locate|source|looking for|need|want to buy|where can i buy|supplier|price|availability|search for|get me|help me get)/i.test(query)
+    && /(turbo|engine|gearbox|clutch|brake|filter|cabin|door|mirror|dashboard|axle|differential|radiator|alternator|starter|injector|pump|truck|spare part|part number|oem)/i.test(query);
+  let web_results:any[]=[];let search_status="not_needed";
+  if(wantsPartSearch){
+   try{
+    const key=Deno.env.get("SERPER_API_KEY")||"";
+    if(!key)throw new Error("SERPER_API_KEY is not configured.");
+    const found=await Promise.allSettled(MARKETS.map(async(m:any)=>{
+     const resp=await fetch("https://google.serper.dev/search",{method:"POST",headers:{"X-API-KEY":key,"Content-Type":"application/json"},body:JSON.stringify({q:query+" truck spare parts supplier "+m.country,gl:m.gl,hl:"en",num:5})});
+     if(!resp.ok)throw new Error("Search failed for "+m.country+" ("+resp.status+")");
+     const j=await resp.json();
+     return (j.organic||[]).slice(0,5).map((x:any)=>({title:clean(x.title,240),url:clean(x.link,1000),snippet:clean(x.snippet,500),country:m.country})).filter((x:any)=>x.title&&/^https?:\/\//i.test(x.url));
+    }));
+    web_results=[...new Map(found.flatMap((r:any)=>r.status==="fulfilled"?r.value:[]).map((x:any)=>[x.url,x])).values()].slice(0,20);
+    search_status=web_results.length?"completed":"no_candidates";
+   }catch(e){search_status="search_unavailable";}
+  }
   await client.from("sb_ai_conversations").insert([{user_id:user.id,role:"user",message:query},{user_id:user.id,role:"assistant",message:answer}]);
-  return out({answer,disclaimer:"Supplier listings are leads, not confirmed inventory. Confirm stock, price, condition, shipping and exact fitment before payment."});
+  return out({answer,web_results,search_status,disclaimer:"Public search results are unverified supplier leads, not confirmed inventory. Confirm seller identity, stock, price, condition, shipping and exact fitment before payment."});
  }catch(e){return out({error:clean(e,500)},502);}
 });
