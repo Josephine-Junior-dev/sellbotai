@@ -99,7 +99,7 @@ Deno.serve(async req=>{
    const unique=[...new Map(results.map((x:any)=>[x.url,x])).values()].slice(0,12);
    const answer=await callGroq([{role:"system",content:system+" Summarize research leads conservatively. Never claim that a company is actively buying unless the source explicitly says so."},{role:"user",content:"Research query: "+query+"; focus country: "+country+". Public search candidates: "+JSON.stringify(unique)}]);
    if(unique.length){
-    const rows=unique.map((x:any)=>({business_name:x.title,website:x.url,source_url:x.url,source_name:"DuckDuckGo public web search",search_query:query,country,business_type:b.mode==="supplier_discovery"?"parts_supplier":"truck buyer / fleet prospect",fit_score:20,buying_signal:"Not verified; review source manually",review_status:"needs_review",contact_consent:false}));
+    const rows=unique.map((x:any)=>({business_name:x.title,website:x.url,source_url:x.url,source_name:"Serper public web search",search_query:query,country,business_type:b.mode==="supplier_discovery"?"parts_supplier":"truck buyer / fleet prospect",fit_score:20,buying_signal:"Not verified; review source manually",review_status:"needs_review",contact_consent:false}));
     const {error}=await client.from("sb_buyer_prospects").insert(rows);
     if(error)throw new Error("Research completed but prospects could not be saved: "+error.message);
    }
