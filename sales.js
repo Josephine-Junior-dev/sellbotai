@@ -5,11 +5,13 @@
  async function refreshRole(){if(!client())return;const {data:{session}}=await client().auth.getSession();window.sellbotSalesAdmin=session?.user?.app_metadata?.role==='admin';const n=$('#salesDeskNav');if(n)n.classList.toggle('hidden',!window.sellbotSalesAdmin);}
  async function submitPartRequest(e){
   e.preventDefault();const f=e.currentTarget,d=Object.fromEntries(new FormData(f));
-  const p={customer_name:d.customer_name.trim(),phone:d.phone.trim(),email:d.email||null,company_name:d.company_name||null,town:d.town||null,truck_make:d.truck_make,truck_model:d.truck_model||null,part_needed:d.part_needed.trim(),part_number:d.part_number||null,notes:d.notes||null,contact_consent:f.elements.contact_consent.checked,lead_source:'website'};
-  const b=f.querySelector('button[type=submit]'),m=$('#partRequestMessage');b.disabled=true;m.textContent='Saving request and starting Kenya-first sourcing…';
-  const {data,error}=await client().from('sb_sales_leads').insert(p).select('id').single();
+  const rawPhone=d.phone.trim().replace(/[\\s()-]/g,'');const dial=d.phone_country_code||'+254';const phone=(dial==='+other'?'':dial)+rawPhone;
+  const requestId=crypto.randomUUID();
+  const p={id:requestId,customer_name:d.customer_name.trim(),phone,email:d.email||null,company_name:d.company_name||null,country:d.country||'Kenya',town:d.town||null,truck_make:d.truck_make,truck_model:d.truck_model||null,part_needed:d.part_needed.trim(),part_number:d.part_number||null,notes:d.notes||null,contact_consent:f.elements.contact_consent.checked,lead_source:'website'};
+  const b=f.querySelector('button[type=submit]'),m=$('#partRequestMessage');b.disabled=true;m.textContent='Saving your request securely…';
+  const {error}=await client().from('sb_sales_leads').insert(p);
   if(error){m.textContent='Could not send request: '+error.message;b.disabled=false;return;}
-  try{const {data:r,error:x}=await client().functions.invoke('sellbot-agent',{body:{mode:'source_part',lead_id:data.id}});if(x)throw x;m.textContent=r?.message||'Request saved. Sourcing desk notified.';}
+  try{const {data:r,error:x}=await client().functions.invoke('sellbot-agent',{body:{mode:'source_part',lead_id:requestId}});if(x)throw x;m.textContent=r?.message||'Request saved. Sourcing desk notified.';}
   catch(_){m.textContent='Your request is safely saved. The sourcing desk has been notified; automatic search needs attention.';}
   f.reset();b.disabled=false;
  }
