@@ -19,7 +19,7 @@ Deno.serve(async req=>{
  const service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||Deno.env.get("SUPABASE_SECRET_KEY")||"";
  if(!url)return out({error:"Supabase URL missing"},500);
 
- // Customer request: event-triggered autonomous global supplier discovery.
+ // Customer request: real search-provider-backed supplier discovery.
  if(b.mode==="source_part"){
   const id=clean(b.lead_id,60);
   if(!/^[0-9a-f-]{36}$/i.test(id))return out({error:"Valid request ID required"},400);
@@ -28,70 +28,42 @@ Deno.serve(async req=>{
   const {data:lead,error}=await db.from("sb_sales_leads").select("*").eq("id",id).maybeSingle();
   if(error||!lead)return out({error:"Part request not found"},404);
   const key=Deno.env.get("SERPER_API_KEY")||"";
-  const partQuery=[lead.truck_make,lead.truck_model,lead.part_needed,lead.part_number||"","heavy truck spare parts supplier"].filter(Boolean).join(" ");
-  const decodeHtml=(v:string)=>v.replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">");
-  const searchSerper=async(m:any)=>{
+  if(!key){
+   const message="Your request is saved, but automatic supplier web search is not connected yet. Add SERPER_API_KEY under Supabase Edge Function secrets; no supplier results have been invented or shown.";
+   await db.from("sb_owner_notifications").insert({notification_type:"sourcing_provider_missing",title:"Supplier search provider not configured",message,lead_id:id});
+   return out({status:"provider_not_configured",message,required_secret:"SERPER_API_KEY"});
+  }
+  const partQuery=[lead.truck_make,lead.truck_model,lead.part_needed,lead.part_number||"","heavy commercial truck spare parts supplier"].filter(Boolean).join(" ");
+  const searchOne=async(m:any)=>{
    const q=partQuery+" supplier "+m.country+" truck parts";
-   const resp=await fetch("https://google.serper.dev/search",{method:"POST",headers:{"X-API-KEY":key,"Content-Type":"application/json"},body:JSON.stringify({q,gl:m.gl,hl:"en",num:6})});
+   const resp=await fetch("https://google.serper.dev/search",{method:"POST",headers:{"X-API-KEY":key,"Content-Type":"application/json"},body:JSON.stringify({q,gl:m.gl,hl:"en",num:8})});
    if(!resp.ok)throw new Error("Serper returned "+resp.status+" for "+m.country);
    const data=await resp.json();
-   return (data.organic||[]).slice(0,6).map((x:any)=>({
-    lead_id:id,supplier_name:clean(x.title||"Supplier candidate",200),country:m.country,
+   return (data.organic||[]).slice(0,8).map((x:any)=>({
+    lead_id:id,supplier_name:clean(x.title||"Public supplier search result",200),country:m.country,
     product_title:clean(x.title,300),source_url:clean(x.link,1000)||null,
-    snippet:clean(x.snippet,1000),stock_claim:"unknown",confidence:25,
+    snippet:clean(x.snippet,1000),stock_claim:"unknown",confidence:20,
     verification_status:"unverified"
-   }));
+   })).filter((x:any)=>x.source_url&&/^https?:\/\//i.test(x.source_url));
   };
-  // Keyless fallback: DuckDuckGo's public HTML results. This is best-effort,
-  // not a contracted inventory feed; blocked/empty markets are reported as such.
-  const searchDuckDuckGo=async(m:any)=>{
-   const q=partQuery+" supplier "+m.country+" truck parts";
-   const resp=await fetch("https://html.duckduckgo.com/html/?q="+encodeURIComponent(q),{
-    headers:{"User-Agent":"Mozilla/5.0 (compatible; TruckPartsAI/1.0; +https://josephine-junior-dev.github.io/sellbotai/)","Accept":"text/html"}
-   });
-   if(!resp.ok)throw new Error("Public web search returned "+resp.status+" for "+m.country);
-   const html=await resp.text();
-   const anchors=[...html.matchAll(/<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)];
-   const rows=anchors.slice(0,8).map((a:any)=>{
-    let href=decodeHtml(a[1]);
-    try{const u=new URL(href);const redirected=u.searchParams.get("uddg");if(redirected)href=redirected;}catch{}
-    const title=clean(decodeHtml(a[2].replace(/<[^>]+>/g," ").replace(/\s+/g," ")),300);
-    const tail=html.slice(a.index||0,(a.index||0)+2200);
-    const sn=tail.match(/class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|div)>/i);
-    if(!/^https?:\/\//i.test(href)||!title)return null;
-    return {lead_id:id,supplier_name:title,country:m.country,product_title:title,
-     source_url:clean(href,1000),snippet:clean(decodeHtml((sn?.[1]||"").replace(/<[^>]+>/g," ").replace(/\s+/g," ")),1000),
-     stock_claim:"unknown",confidence:20,verification_status:"unverified"};
-   }).filter(Boolean);
-   return rows.slice(0,6);
-  };
-  const provider=key?"serper":"duckduckgo_public_html";
-
   try{
-   const searcher=key?searchSerper:searchDuckDuckGo;
-   const results=await Promise.allSettled(MARKETS.map(searcher));
-   const findings=results.flatMap((r:any)=>r.status==="fulfilled"?r.value:[]);
+   const results=await Promise.allSettled(MARKETS.map(searchOne));
    const failures=results.filter((r:any)=>r.status==="rejected").length;
-   if(findings.length){
-    const {error:saveError}=await db.from("sb_sourcing_findings").insert(findings);
-    if(saveError)throw new Error("Could not save supplier candidates: "+saveError.message);
+   const found=results.flatMap((r:any)=>r.status==="fulfilled"?r.value:[]);
+   const unique=[...new Map(found.map((x:any)=>[x.source_url,x])).values()];
+   if(unique.length){
+    const {error:saveError}=await db.from("sb_sourcing_findings").insert(unique);
+    if(saveError)throw new Error("Could not save public supplier search results: "+saveError.message);
    }
-   const kenya=findings.filter((x:any)=>x.country==="Kenya").length;
-   const international=findings.length-kenya;
-   await db.from("sb_sales_leads").update({
-    kenya_search_status:kenya?"found":"not_found",
-    international_search_status:international?"found":"not_found"
-   }).eq("id",id);
-   await db.from("sb_owner_notifications").insert({
-    notification_type:"global_sourcing_complete",
-    title:"TruckParts global supplier search completed",
-    message:"Request: "+lead.part_needed+" for "+lead.truck_make+" "+(lead.truck_model||"")+". "+kenya+" Kenyan and "+international+" international public supplier candidates found across "+MARKETS.length+" markets using "+provider+". "+failures+" market searches failed. All candidates are unverified; supplier confirmation is required for stock, price, condition and fitment.",
-    lead_id:id
-   });
-   return out({status:"global_search_complete",search_provider:provider,markets_searched:MARKETS.length,kenya_candidates:kenya,international_candidates:international,total_candidates:findings.length,market_errors:failures,message:findings.length?"TruckParts AI searched public supplier listings and saved possible matches in the private Sales Desk. These are unverified leads; confirm stock, price, condition and fitment with each supplier.":"The request was processed, but the public search provider returned no usable listings. The Sales Desk has been notified; try again later or add SERPER_API_KEY for a dedicated search API."});
+   const kenya=unique.filter((x:any)=>x.country==="Kenya").length,international=unique.length-kenya;
+   await db.from("sb_sales_leads").update({kenya_search_status:kenya?"found":"not_found",international_search_status:international?"found":"not_found"}).eq("id",id);
+   const message="Public web search completed across "+MARKETS.length+" markets. "+kenya+" Kenyan and "+international+" international candidate pages were found. These are NOT verified suppliers or stock. Contact each business and confirm stock, price, condition, fitment and delivery.";
+   await db.from("sb_owner_notifications").insert({notification_type:"global_sourcing_complete",title:"Supplier web search completed",message,lead_id:id});
+   return out({status:"global_search_complete",search_provider:"Serper",markets_searched:MARKETS.length,kenya_candidates:kenya,international_candidates:international,total_candidates:unique.length,market_errors:failures,message});
   }catch(e){
-   await db.from("sb_owner_notifications").insert({notification_type:"sourcing_error",title:"Global sourcing needs attention",message:clean(e,500),lead_id:id});
-   return out({status:"search_error",message:"The request is saved and the Sales Desk notified, but supplier discovery encountered an error.",details:clean(e,300)},200);
+   const message="The request is saved, but the supplier web search failed: "+clean(e,350);
+   await db.from("sb_owner_notifications").insert({notification_type:"sourcing_error",title:"Supplier web search failed",message,lead_id:id});
+   return out({status:"search_error",message,details:clean(e,350)});
   }
  }
 
@@ -111,25 +83,18 @@ Deno.serve(async req=>{
   if(!ai.ok)throw new Error("Groq AI request failed ("+ai.status+")");
   const j=await ai.json();return j.choices?.[0]?.message?.content||"No response.";
  };
- const ddg=async(q:string)=>{
-  const resp=await fetch("https://html.duckduckgo.com/html/?q="+encodeURIComponent(q),{headers:{"User-Agent":"Mozilla/5.0 (compatible; TruckPartsAI/1.0)","Accept":"text/html"}});
-  if(!resp.ok)throw new Error("Public web search unavailable ("+resp.status+")");
-  const html=await resp.text(), decode=(v:string)=>v.replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">");
-  const anchors=[...html.matchAll(/<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)];
-  return anchors.slice(0,7).map((a:any)=>{
-   let href=decode(a[1]);try{const u=new URL(href);const red=u.searchParams.get("uddg");if(red)href=red;}catch{}
-   const title=clean(decode(a[2].replace(/<[^>]*>/g," ").replace(/\s+/g," ")),240);
-   const tail=html.slice((a.index||0), (a.index||0)+2200);
-   const sm=tail.match(/class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|div)>/i);
-   const snippet=clean(decode((sm?.[1]||"").replace(/<[^>]*>/g," ").replace(/\s+/g," ")),500);
-   if(!title||!/^https?:\/\//i.test(href))return null;
-   return {title,url:clean(href,1000),snippet};
-  }).filter(Boolean);
- };
+ const publicSearch=async(q:string)=>{
+  const key=Deno.env.get("SERPER_API_KEY")||"";
+  if(!key)throw new Error("SERPER_API_KEY is not configured in Supabase Edge Function secrets.");
+  const resp=await fetch("https://google.serper.dev/search",{method:"POST",headers:{"X-API-KEY":key,"Content-Type":"application/json"},body:JSON.stringify({q,hl:"en",num:8})});
+  if(!resp.ok)throw new Error("Serper public web search failed ("+resp.status+").");
+  const data=await resp.json();
+  return (data.organic||[]).slice(0,8).map((x:any)=>({title:clean(x.title,240),url:clean(x.link,1000),snippet:clean(x.snippet,500)})).filter((x:any)=>x.title&&/^https?:\/\//i.test(x.url));
+ }
  try{
   if(["buyer_discovery","supplier_discovery","prospect_search"].includes(b.mode)){
    const country=clean(b.country||"Kenya",80);
-   const searches=await Promise.allSettled([ddg(query+" truck fleet operator buyer "+country),ddg(query+" truck parts importer distributor "+country)]);
+   const searches=await Promise.allSettled([publicSearch(query+" truck fleet operator buyer "+country),publicSearch(query+" truck parts importer distributor "+country)]);
    const results=searches.flatMap((r:any)=>r.status==="fulfilled"?r.value:[]);
    const unique=[...new Map(results.map((x:any)=>[x.url,x])).values()].slice(0,12);
    const answer=await callGroq([{role:"system",content:system+" Summarize research leads conservatively. Never claim that a company is actively buying unless the source explicitly says so."},{role:"user",content:"Research query: "+query+"; focus country: "+country+". Public search candidates: "+JSON.stringify(unique)}]);
