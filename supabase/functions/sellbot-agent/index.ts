@@ -1,5 +1,5 @@
 // TruckParts AI — global, event-driven sourcing and authenticated AI sales assistant.
-// Public customer requests trigger sourcing immediately. Public web listings are candidates,
+// Public customer requests use Serper API search. Public web listings are candidates,
 // never proof of stock, price, seller legitimacy, or vehicle fitment.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization,x-client-info,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS"};
