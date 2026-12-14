@@ -28,15 +28,12 @@ Deno.serve(async req=>{
   const {data:lead,error}=await db.from("sb_sales_leads").select("*").eq("id",id).maybeSingle();
   if(error||!lead)return out({error:"Part request not found"},404);
   const key=Deno.env.get("SERPER_API_KEY")||"";
-  if(!key){
-   await db.from("sb_owner_notifications").insert({notification_type:"sourcing_setup_needed",title:"Global sourcing needs search credentials",message:"Customer request saved for "+lead.part_needed+". Add SERPER_API_KEY in Supabase Edge Function secrets to activate supplier web discovery.",lead_id:id});
-   return out({status:"waiting_for_search_provider",message:"Your request is saved. Global supplier discovery is waiting for the search-provider credential."});
-  }
   const partQuery=[lead.truck_make,lead.truck_model,lead.part_needed,lead.part_number||"","heavy truck spare parts supplier"].filter(Boolean).join(" ");
-  const searchMarket=async(m:any)=>{
+  const decodeHtml=(v:string)=>v.replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">");
+  const searchSerper=async(m:any)=>{
    const q=partQuery+" supplier "+m.country+" truck parts";
    const resp=await fetch("https://google.serper.dev/search",{method:"POST",headers:{"X-API-KEY":key,"Content-Type":"application/json"},body:JSON.stringify({q,gl:m.gl,hl:"en",num:6})});
-   if(!resp.ok)throw new Error("Search provider returned "+resp.status+" for "+m.country);
+   if(!resp.ok)throw new Error("Serper returned "+resp.status+" for "+m.country);
    const data=await resp.json();
    return (data.organic||[]).slice(0,6).map((x:any)=>({
     lead_id:id,supplier_name:clean(x.title||"Supplier candidate",200),country:m.country,
@@ -45,8 +42,35 @@ Deno.serve(async req=>{
     verification_status:"unverified"
    }));
   };
+  // Keyless fallback: DuckDuckGo's public HTML results. This is best-effort,
+  // not a contracted inventory feed; blocked/empty markets are reported as such.
+  const searchDuckDuckGo=async(m:any)=>{
+   const q=partQuery+" supplier "+m.country+" truck parts";
+   const resp=await fetch("https://html.duckduckgo.com/html/?q="+encodeURIComponent(q),{
+    headers:{"User-Agent":"Mozilla/5.0 (compatible; TruckPartsAI/1.0; +https://josephine-junior-dev.github.io/sellbotai/)","Accept":"text/html"}
+   });
+   if(!resp.ok)throw new Error("Public web search returned "+resp.status+" for "+m.country);
+   const html=await resp.text();
+   const blocks=[...html.matchAll(/<div[^>]*class="result[^"]*"[^>]*>([\\s\\S]*?)<\\/div>\\s*<\\/div>/gi)].map(x=>x[1]);
+   const rows=blocks.map(block=>{
+    const a=block.match(/<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\\s\\S]*?)<\\/a>/i);
+    if(!a)return null;
+    let href=decodeHtml(a[1]);
+    try{const u=new URL(href);const redirected=u.searchParams.get("uddg");if(redirected)href=redirected;}catch{}
+    const sn=block.match(/class="[^"]*result__snippet[^"]*"[^>]*>([\\s\\S]*?)<\\/div>/i);
+    const title=clean(decodeHtml(a[2].replace(/<[^>]+>/g," ").replace(/\\s+/g," ")),300);
+    if(!/^https?:\\/\\//i.test(href)||!title)return null;
+    return {lead_id:id,supplier_name:title, country:m.country,product_title:title,
+     source_url:clean(href,1000),snippet:clean(decodeHtml((sn?.[1]||"").replace(/<[^>]+>/g," ").replace(/\\s+/g," ")),1000),
+     stock_claim:"unknown",confidence:20,verification_status:"unverified"};
+   }).filter(Boolean);
+   return rows.slice(0,6);
+  };
+  const provider=key?"serper":"duckduckgo_public_html";
+
   try{
-   const results=await Promise.allSettled(MARKETS.map(searchMarket));
+   const searcher=key?searchSerper:searchDuckDuckGo;
+   const results=await Promise.allSettled(MARKETS.map(searcher));
    const findings=results.flatMap((r:any)=>r.status==="fulfilled"?r.value:[]);
    const failures=results.filter((r:any)=>r.status==="rejected").length;
    if(findings.length){
@@ -62,10 +86,10 @@ Deno.serve(async req=>{
    await db.from("sb_owner_notifications").insert({
     notification_type:"global_sourcing_complete",
     title:"TruckParts global supplier search completed",
-    message:"Request: "+lead.part_needed+" for "+lead.truck_make+" "+(lead.truck_model||"")+". "+kenya+" Kenyan and "+international+" international public supplier candidates found across "+MARKETS.length+" markets. "+failures+" market searches failed. All candidates are unverified; supplier confirmation is required for stock, price, condition and fitment.",
+    message:"Request: "+lead.part_needed+" for "+lead.truck_make+" "+(lead.truck_model||"")+". "+kenya+" Kenyan and "+international+" international public supplier candidates found across "+MARKETS.length+" markets using "+provider+". "+failures+" market searches failed. All candidates are unverified; supplier confirmation is required for stock, price, condition and fitment.",
     lead_id:id
    });
-   return out({status:"global_search_complete",markets_searched:MARKETS.length,kenya_candidates:kenya,international_candidates:international,total_candidates:findings.length,market_errors:failures,message:"SELLBOT searched Kenya and international supplier markets automatically. Candidate results are saved in the private Sales Desk. Stock, price and compatibility still require supplier confirmation."});
+   return out({status:"global_search_complete",search_provider:provider,markets_searched:MARKETS.length,kenya_candidates:kenya,international_candidates:international,total_candidates:findings.length,market_errors:failures,message:findings.length?"TruckParts AI searched public supplier listings and saved possible matches in the private Sales Desk. These are unverified leads; confirm stock, price, condition and fitment with each supplier.":"The request was processed, but the public search provider returned no usable listings. The Sales Desk has been notified; try again later or add SERPER_API_KEY for a dedicated search API."});
   }catch(e){
    await db.from("sb_owner_notifications").insert({notification_type:"sourcing_error",title:"Global sourcing needs attention",message:clean(e,500),lead_id:id});
    return out({status:"search_error",message:"The request is saved and the Sales Desk notified, but supplier discovery encountered an error.",details:clean(e,300)},200);
