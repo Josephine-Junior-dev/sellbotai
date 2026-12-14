@@ -10,18 +10,44 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-section]')
 function requireAuth(){if(!state.user){section('auth');toast('Please sign in or create an account first.');return false}return true}
 function saveCart(){localStorage.setItem('sb_market_cart',JSON.stringify(state.cart));$('#cartCount').textContent=state.cart.reduce((a,x)=>a+x.quantity,0)}
 function fillSelect(el,rows,label,value){if(el)el.innerHTML='<option value="">'+label+'</option>'+rows.map(x=>'<option value="'+x[value]+'">'+esc(x.name)+'</option>').join('')}
-async function init(){if(!sb){toast('Supabase configuration is missing.');return}
-const [m,mo,c]=await Promise.all([sb.from('sb_vehicle_makes').select('*').order('name'),sb.from('sb_vehicle_models').select('*,sb_vehicle_makes(name)').order('name'),sb.from('sb_part_categories').select('*').order('name')]);
-if(m.error||mo.error||c.error){$('#products').innerHTML='<div class="panel empty">Marketplace database is not ready. Run supabase/marketplace_v1.sql in your Garage Operations Supabase SQL Editor.</div>';return}
-state.makes=m.data||[];state.models=mo.data||[];state.categories=c.data||[];
-['#makeFilter','#fitMake','#productMake'].forEach(id=>fillSelect($(id),state.makes,'All makes / choose make','id'));
-['#categoryFilter','#fitCategory','#productCategory'].forEach(id=>fillSelect($(id),state.categories,'All categories / choose category','id'));
-fillSelect($('#modelFilter'),state.models.map(x=>({id:x.id,name:x.name+' · '+x.sb_vehicle_makes?.name})),'All models','id');fillSelect($('#fitModel'),[],'Choose model','id');fillSelect($('#productModel'),[],'Choose model','id');
-$('#coverage').textContent=state.makes.map(x=>x.name).join(' · ');
-const {data:{session}}=await sb.auth.getSession();state.user=session?.user||null;renderUser();sb.auth.onAuthStateChange((_e,s)=>{state.user=s?.user||null;renderUser()});await loadProducts();saveCart()}
+async function init(){
+ if(!sb){toast('Supabase did not load. Check your internet connection and refresh.');$('#products').innerHTML='<div class="panel empty">Connection unavailable. Refresh when online.</div>';return}
+ // Initialise authentication before optional marketplace tables. A missing catalogue table must never disable sign-in.
+ try{
+  const {data:{session},error}=await sb.auth.getSession();
+  if(error)throw error;
+  state.user=session?.user||null;renderUser();
+  sb.auth.onAuthStateChange((_event,session)=>{state.user=session?.user||null;renderUser();if(state.user){if(window.loadTruckPartsSaaS)setTimeout(window.loadTruckPartsSaaS,100)}});
+ }catch(err){console.error('Auth initialisation:',err);$('#authMessage').textContent='Account service unavailable: '+(err.message||'Please refresh.');}
+ try{
+  const [m,mo,cats]=await Promise.all([sb.from('sb_vehicle_makes').select('*').order('name'),sb.from('sb_vehicle_models').select('*,sb_vehicle_makes(name)').order('name'),sb.from('sb_part_categories').select('*').order('name')]);
+  if(m.error||mo.error||cats.error)throw (m.error||mo.error||cats.error);
+  state.makes=m.data||[];state.models=mo.data||[];state.categories=cats.data||[];
+  ['#makeFilter','#fitMake','#productMake'].forEach(id=>fillSelect($(id),state.makes,'All makes / choose make','id'));
+  ['#categoryFilter','#fitCategory','#productCategory'].forEach(id=>fillSelect($(id),state.categories,'All categories / choose category','id'));
+  fillSelect($('#modelFilter'),state.models.map(x=>({id:x.id,name:x.name+' · '+x.sb_vehicle_makes?.name})),'All models','id');fillSelect($('#fitModel'),[],'Choose model','id');fillSelect($('#productModel'),[],'Choose model','id');
+  $('#coverage').textContent=state.makes.map(x=>x.name).join(' · ');
+  await loadProducts();
+ }catch(err){console.error('Marketplace initialisation:',err);$('#products').innerHTML='<div class="panel empty">Marketplace catalogue could not load: '+esc(err.message||'Database setup required')+'. Account sign-in remains available. Check marketplace_v1.sql and refresh.</div>';toast('Some marketplace features need database setup.');}
+ saveCart();
+}
 function renderUser(){$('#userState').textContent=state.user?state.user.email:'Browsing as guest';$('#authOpen').classList.toggle('hidden',!!state.user);$('#signOut').classList.toggle('hidden',!state.user);const admin=state.user?.app_metadata?.role==='admin';$('#adminNav').classList.toggle('hidden',!admin)}
-$('#authOpen').onclick=()=>section('auth');$('#signOut').onclick=async()=>{await sb.auth.signOut();state.user=null;state.seller=null;renderUser();toast('Signed out.')};
-$('#authForm').addEventListener('submit',async e=>{e.preventDefault();const email=e.target.email.value,password=e.target.password.value,mode=e.submitter.value;const r=mode==='signup'?await sb.auth.signUp({email,password}):await sb.auth.signInWithPassword({email,password});$('#authMessage').textContent=r.error?.message||(mode==='signup'?'Account created. Check your email if confirmation is enabled.':'Signed in successfully.');if(!r.error&&r.data.session){state.user=r.data.user;renderUser();section('shop');await loadSeller()}});
+$('#authOpen').onclick=()=>section('auth');
+$('#signOut').onclick=async()=>{if(!sb)return;const {error}=await sb.auth.signOut();if(error){toast(error.message);return}state.user=null;state.seller=null;renderUser();toast('Signed out.')};
+$('#authForm').addEventListener('submit',async e=>{
+ e.preventDefault();const form=e.currentTarget,email=form.elements.email.value.trim().toLowerCase(),password=form.elements.password.value,mode=e.submitter?.value||'signin',msg=$('#authMessage'),btn=e.submitter;
+ if(!sb){msg.textContent='Account service is unavailable. Refresh the page and try again.';return}
+ if(!email||!password){msg.textContent='Enter your email and password.';return}
+ btn.disabled=true;msg.textContent=mode==='signup'?'Creating your account…':'Signing you in…';
+ try{
+  const r=mode==='signup'?await sb.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}}):await sb.auth.signInWithPassword({email,password});
+  if(r.error)throw r.error;
+  if(mode==='signup'&&!r.data.session){msg.textContent='Account created. Check your inbox and spam folder for the confirmation email. If it does not arrive, ask the site owner to check Supabase Auth email settings.';return}
+  state.user=r.data.user;renderUser();msg.textContent='Signed in successfully.';section('shop');if(typeof loadSeller==='function')await loadSeller();
+ }catch(err){console.error('Authentication error:',err);msg.textContent=err.message||'Could not complete sign-in. Please try again.'}
+ finally{btn.disabled=false}
+});
+
 async function loadProducts(){const {data,error}=await sb.from('sb_marketplace_products').select('*,sb_part_categories(name),sb_product_fitments(make_id,model_id,year_from,year_to,engine,sb_vehicle_makes(name),sb_vehicle_models(name)),sb_sellers(business_name,town,county)').eq('status','published').order('created_at',{ascending:false});if(error){$('#products').innerHTML='<div class="empty">Could not load public listings. '+esc(error.message)+'</div>';return}state.products=data||[];renderProducts()}
 function productCard(p){const fit=(p.sb_product_fitments||[]).map(f=>(f.sb_vehicle_makes?.name||'')+' '+(f.sb_vehicle_models?.name||'')).filter(Boolean).join(', ');return '<article class="panel product"><div class="photo">'+(p.image_url?'<img src="'+esc(p.image_url)+'" alt="'+esc(p.title)+'" loading="lazy" onerror="this.parentElement.innerHTML=\'⚙<small>Photo unavailable</small>\'">':'⚙<small>Seller photo not added</small>')+'</div><div class="productbody"><div class="tag">'+esc(p.sb_part_categories?.name||'Truck part')+'</div><div class="tag">'+esc(p.condition)+' · '+esc(p.quality)+'</div><h3>'+esc(p.title)+'</h3><div class="muted small">'+esc(fit||'Vehicle compatibility to be confirmed')+'</div><div class="price">'+money(p.price_kes)+'</div><div class="muted small">'+esc(p.sb_sellers?.business_name||'Marketplace seller')+' · '+esc(p.location||p.sb_sellers?.town||'Kenya')+' · Stock '+p.stock+'</div><p class="muted small">'+esc(p.description||'')+'</p><div class="actions"><button class="btn" data-add="'+p.id+'" '+(p.stock<1?'disabled':'')+'>Add to cart</button><button class="btn alt" data-details="'+p.id+'">Details</button></div></div></article>'}
 function filtered(){const q=$('#search').value.toLowerCase(),make=$('#makeFilter').value,model=$('#modelFilter').value,cat=$('#categoryFilter').value,cond=$('#conditionFilter').value,qual=$('#qualityFilter').value,max=Number($('#maxPrice').value||0),loc=$('#locationFilter').value.toLowerCase();return state.products.filter(p=>(!q||(p.title+' '+(p.part_number||'')+' '+(p.description||'')).toLowerCase().includes(q))&&(!make||(p.sb_product_fitments||[]).some(f=>String(f.make_id)===make))&&(!model||(p.sb_product_fitments||[]).some(f=>String(f.model_id)===model))&&(!cat||String(p.category_id)===cat)&&(!cond||p.condition===cond)&&(!qual||p.quality===qual)&&(!max||Number(p.price_kes)<=max)&&(!loc||((p.location||p.sb_sellers?.town||'').toLowerCase().includes(loc))))}
