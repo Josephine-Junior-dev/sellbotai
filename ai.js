@@ -15,7 +15,7 @@
   $('#aiChatForm')?.addEventListener('submit',async e=>{
    e.preventDefault();const form=e.currentTarget,btn=form.querySelector('button'),box=$('#aiChatReply');
    btn.disabled=true;box.textContent='TruckParts AI is preparing your response…';
-   try{const data=await invoke({mode:'chat',query:form.elements.query.value});box.textContent=data.answer+'\n\n'+(data.disclaimer||'');}
+   try{const data=await invoke({mode:'chat',query:form.elements.query.value});const links=(data.web_results||[]).map(x=>'<div style="padding:10px 0;border-top:1px solid #e1e8ec"><strong>'+escapeHtml(x.title)+'</strong> <span class="tag">'+escapeHtml(x.country||'Public web')+'</span><div class="small">'+escapeHtml(x.snippet||'')+'</div><a href="'+escapeHtml(x.url)+'" target="_blank" rel="noopener noreferrer">Open supplier page ↗</a></div>').join('');box.innerHTML='<div style="white-space:pre-wrap">'+escapeHtml(data.answer||'')+'</div>'+(data.search_status==='completed'?'<h3>Automatic supplier search results</h3><p class="small">'+(data.web_results||[]).length+' public candidate pages found across Kenya and international markets. These are not verified stock.</p>'+links:data.search_status==='no_candidates'?'<p class="small">Automatic search ran but found no matching public pages. Try adding the OEM number or truck model.</p>':data.search_status==='search_unavailable'?'<p class="small">AI replied, but automatic supplier search is temporarily unavailable. The sales desk can retry.</p>':'')+'<p class="small">'+escapeHtml(data.disclaimer||'')+'</p>';}
    catch(err){box.textContent='AI assistant not connected: '+err.message;}
    finally{btn.disabled=false;}
   });
