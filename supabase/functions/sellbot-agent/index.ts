@@ -36,6 +36,7 @@ Deno.serve(async req=>{
    }
  }
  if(!groqKey)return json({error:"GROQ_API_KEY is not configured in Supabase Edge Function secrets.",web_results:webResults},503);
+ if(!service)return json({error:"Supabase server-side secret key is unavailable. Check the project Edge Function runtime secrets."},500);
  const system=`You are SELLBOT AI, a careful heavy commercial truck spare-parts sales assistant for Kenya. Focus on HOWO/Sinotruk, FAW, Shacman, Foton, Dongfeng, Beiben, Scania, Volvo, Mercedes-Benz Actros, Isuzu, Hino, Fuso, MAN, UD, Tata, Ashok Leyland, Iveco, Renault and DAF. Never invent stock, supplier prices, part numbers, customers, compatibility or delivery promises. Treat search snippets as unverified leads, not proof. Ask for exact model/year/chassis or OEM number when needed. Kenya payment options are cash on delivery or M-Pesa on delivery; do not claim online payment is active. State that fitment and stock require supplier confirmation. Be concise and commercially helpful.`;
  const messages=[{role:"system",content:system},{role:"user",content:mode==="chat"?q:`Task: ${mode}. Request: ${q}. Public web results (unverified): ${JSON.stringify(webResults)}. Summarize candidates and clearly identify what needs manual verification.`}];
  const model=Deno.env.get("GROQ_MODEL") || "llama-3.3-70b-versatile";
