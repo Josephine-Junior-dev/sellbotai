@@ -21,3 +21,7 @@ Set Edge Function secrets:
 - `WHATSAPP_ACCESS_TOKEN`
 - `WHATSAPP_PHONE_NUMBER_ID`
 The function checks the lead's recorded contact consent and requires an admin session. It sends approved WhatsApp templates only. Create and approve a Meta WhatsApp message template whose body has three text placeholders: customer name, requested part, and truck make/model. This does not scrape WhatsApp or send unsolicited bulk messages.
+
+## Deploy SELLBOT AI automatically from GitHub
+A GitHub Actions workflow is included at `.github/workflows/deploy-sellbot-agent.yml`. It deploys only `sellbot-agent` to the existing Garage Operations project.
+Before running it, add a GitHub Actions repository secret named `SUPABASE_ACCESS_TOKEN` (create a personal access token in the Supabase account settings). The project reference is already configured in the workflow; do not add the Groq key to GitHub. Run the workflow from the repository Actions tab, or let a change to the agent function trigger it.
