@@ -1,4 +1,4 @@
-# SELLBOT AI — Heavy Truck Spare Parts Marketplace
+# TruckParts AI — Heavy Truck Spare Parts Marketplace
 
 Kenya-first multi-seller marketplace for heavy commercial vehicle parts. The storefront supports HOWO (including TX 300), Scania, Volvo Trucks, Mercedes-Benz Trucks, Isuzu, Mitsubishi Fuso, Hino, FAW, MAN, UD Trucks, Tata, Shacman, Foton and additional truck makes. Cabin/interior is a full part category.
 
@@ -8,7 +8,7 @@ Static site; no build command. Deploy the repository root to GitHub Pages or Ver
 ## Required database setup
 1. Open the existing Garage Operations Supabase project: `https://supabase.com/dashboard/project/ptluwoeogfkqavhspdjj`.
 2. Open SQL Editor.
-3. Run the complete `supabase/marketplace_v1.sql` migration. It adds new `sb_marketplace_*` tables and truck/category lookup tables; it does not drop the earlier SELLBOT or Garage tables.
+3. Run the complete `supabase/marketplace_v1.sql` migration. It adds new `sb_marketplace_*` tables and truck/category lookup tables; it does not drop the earlier marketplace or Garage tables.
 4. Enable Supabase Auth email/password sign-in. Configure the production Site URL and redirect URLs for the deployed domain.
 5. Create a trusted admin user. In Supabase Auth user app_metadata set `role` to `admin` (never use user-editable user_metadata for this privilege). Sign out and sign back in. The Admin tab then appears.
 6. Admin approves seller accounts first, then publishes their pending listings. The database prevents users approving themselves or publishing their own listings.
