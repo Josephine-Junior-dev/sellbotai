@@ -9,7 +9,7 @@ Run in Supabase SQL Editor, in order, only once per migration:
 ## Edge Function
 Deploy `supabase/functions/sellbot-agent/index.ts` as function `sellbot-agent`.
 Set secrets in Supabase Edge Function secrets (never in config.js/browser):
-- `GROQ_API_KEY` required for AI replies
+- `GROQ_API_KEY` required for AI replies (if this secret is already set on the Garage Operations Supabase project for another app, SELLBOT AI reuses it; do not paste it into GitHub or browser code). Optional `GROQ_MODEL` overrides the default `llama-3.3-70b-versatile` model.
 - `SERPER_API_KEY` required for public web supplier/buyer discovery
 Supabase supplies SUPABASE_URL, SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY to Edge Functions. Never expose service role key in browser.
 ## External services not magically activated
