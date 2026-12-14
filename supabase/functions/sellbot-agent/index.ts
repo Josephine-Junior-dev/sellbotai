@@ -72,12 +72,16 @@ Deno.serve(async req=>{
  const anon=Deno.env.get("SUPABASE_ANON_KEY")||Deno.env.get("SUPABASE_PUBLISHABLE_KEY")||"";
  const client=createClient(url,anon,{global:{headers:{Authorization:auth}}});
  const {data:{user}}=await client.auth.getUser();if(!user)return out({error:"Invalid session"},401);
- const query=clean(b.query,1500);if(!query)return out({error:"Enter a request"},400);
+ const query=clean(b.query,4000);if(!query)return out({error:"Enter a request"},400);
+ const conversationId=/^[0-9a-f-]{36}$/i.test(String(b.conversation_id||""))?String(b.conversation_id):crypto.randomUUID();
+ const {data:priorRows,error:historyError}=await client.from("sb_ai_conversations").select("role,message,created_at").eq("user_id",user.id).eq("conversation_id",conversationId).order("created_at",{ascending:true}).limit(30);
+ if(historyError)return out({error:"Could not load this conversation: "+historyError.message},500);
+ const history=(priorRows||[]).filter((x:any)=>x.role==="user"||x.role==="assistant").slice(-20).map((x:any)=>({role:x.role,content:x.message}));
  const admin=user.app_metadata?.role==="admin";
  if(["buyer_discovery","supplier_discovery","prospect_search"].includes(b.mode)&&!admin)return out({error:"Owner access required"},403);
  const groq=Deno.env.get("GROQ_API_KEY")||Deno.env.get("GROQ_API")||"";
  if(!groq)return out({error:"GROQ_API_KEY is not configured"},503);
- const system="You are TruckParts AI, an international heavy-commercial vehicle spare-parts sourcing and sales assistant. Cover Kenya, East Africa and global supplier markets. Support Mercedes-Benz Actros, HOWO/Sinotruk, Scania, Volvo, MAN, DAF, Iveco, Renault Trucks, Freightliner, Isuzu, Fuso, Hino, FAW, Shacman and Dongfeng. Never invent stock, prices, part numbers, seller contacts, delivery times or compatibility. Distinguish public supplier leads from verified suppliers. Ask for chassis/VIN or OEM number when needed. Explain that live stock and fitment require supplier confirmation.";
+ const system="You are TruckParts AI, a capable general-purpose conversational assistant with specialist heavy commercial vehicle, spare-parts sourcing and commercial sales expertise. Answer general knowledge, writing, planning, explanation, analysis and research questions as well as truck questions. Maintain context from the conversation. Cover Kenya, East Africa and global markets. Support Mercedes-Benz Actros, HOWO/Sinotruk, Scania, Volvo, MAN, DAF, Iveco, Renault Trucks, Freightliner, Isuzu, Fuso, Hino, FAW, Shacman and Dongfeng. Be clear, practical and structured. Never invent stock, prices, part numbers, seller contacts, delivery times or compatibility. Distinguish public supplier leads from verified suppliers. Ask concise clarifying questions only when essential. For fitment, request chassis/VIN, engine and OEM number when useful. State uncertainty honestly.";
  const callGroq=async(messages:any[])=>{
   const headers={"Authorization":"Bearer "+groq,"Content-Type":"application/json"};
   const preferred=Deno.env.get("GROQ_MODEL")||"openai/gpt-oss-20b";
@@ -113,7 +117,7 @@ Deno.serve(async req=>{
    }
    return out({answer,web_results:unique,results_saved:unique.length,disclaimer:"Public web results are unverified research leads, not confirmed buyers, suppliers, stock or permission to contact."});
   }
-  const answer=await callGroq([{role:"system",content:system+" When a customer asks you to find, locate, source, buy or price a specific part, do not stop at asking follow-up questions. Use the details already provided to begin public supplier discovery immediately. Ask only for missing details needed for final fitment verification, and explain that search leads are not verified stock."},{role:"user",content:query}]);
+  const answer=await callGroq([{role:"system",content:system+" When a customer asks you to find, locate, source, buy or price a specific part, do not stop at asking follow-up questions. Use the details already provided to begin public supplier discovery immediately. Ask only for missing details needed for final fitment verification, and explain that search leads are not verified stock."},...history,{role:"user",content:query}]);
   // Automatically search the web when the customer is trying to find/source a part.
   const wantsPartSearch=/(find|locate|source|looking for|need|want to buy|where can i buy|supplier|price|availability|search for|get me|help me get)/i.test(query)
     && /(turbo|engine|gearbox|clutch|brake|filter|cabin|door|mirror|dashboard|axle|differential|radiator|alternator|starter|injector|pump|truck|spare part|part number|oem)/i.test(query);
@@ -132,7 +136,8 @@ Deno.serve(async req=>{
     search_status=web_results.length?"completed":"no_candidates";
    }catch(e){search_status="search_unavailable";}
   }
-  await client.from("sb_ai_conversations").insert([{user_id:user.id,role:"user",message:query},{user_id:user.id,role:"assistant",message:answer}]);
-  return out({answer,web_results,search_status,disclaimer:"Public search results are unverified supplier leads, not confirmed inventory. Confirm seller identity, stock, price, condition, shipping and exact fitment before payment."});
+  const {error:saveChatError}=await client.from("sb_ai_conversations").insert([{user_id:user.id,conversation_id:conversationId,role:"user",message:query},{user_id:user.id,conversation_id:conversationId,role:"assistant",message:answer}]);
+  if(saveChatError)throw new Error("AI replied but conversation could not be saved: "+saveChatError.message);
+  return out({answer,conversation_id:conversationId,web_results,search_status,disclaimer:"Public search results are unverified supplier leads, not confirmed inventory. Confirm seller identity, stock, price, condition, shipping and exact fitment before payment."});
  }catch(e){return out({error:clean(e,500)},502);}
 });
