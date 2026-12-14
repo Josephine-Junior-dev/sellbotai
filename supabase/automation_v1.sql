@@ -1,4 +1,7 @@
 -- SELLBOT AI automation foundation. Additive migration for existing Garage Operations project.
+-- SECURITY: GROQ_API_KEY is NOT a database value and cannot be checked or stored by this SQL.
+-- Configure/reuse it under Supabase Dashboard > Project Settings > Edge Functions > Secrets.
+-- The sellbot-agent Edge Function reads Deno.env.get('GROQ_API_KEY') server-side.
 create extension if not exists pgcrypto;
 create table if not exists public.sb_ai_conversations(
  id uuid primary key default gen_random_uuid(), user_id uuid references auth.users(id) on delete set null,
