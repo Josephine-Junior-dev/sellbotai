@@ -1,0 +1,4 @@
+project_id = "ptluwoeogfkqavhspdjj"
+
+[functions.sellbot-agent]
+verify_jwt = true
