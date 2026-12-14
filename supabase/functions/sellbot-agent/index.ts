@@ -79,8 +79,16 @@ Deno.serve(async req=>{
  if(!groq)return out({error:"GROQ_API_KEY is not configured"},503);
  const system="You are TruckParts AI, an international heavy-commercial vehicle spare-parts sourcing and sales assistant. Cover Kenya, East Africa and global supplier markets. Support Mercedes-Benz Actros, HOWO/Sinotruk, Scania, Volvo, MAN, DAF, Iveco, Renault Trucks, Freightliner, Isuzu, Fuso, Hino, FAW, Shacman and Dongfeng. Never invent stock, prices, part numbers, seller contacts, delivery times or compatibility. Distinguish public supplier leads from verified suppliers. Ask for chassis/VIN or OEM number when needed. Explain that live stock and fitment require supplier confirmation.";
  const callGroq=async(messages:any[])=>{
-  const ai=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+groq,"Content-Type":"application/json"},body:JSON.stringify({model:Deno.env.get("GROQ_MODEL")||"llama-3.3-70b-versatile",messages,temperature:.2,max_tokens:900})});
-  if(!ai.ok)throw new Error("Groq AI request failed ("+ai.status+")");
+  const headers={"Authorization":"Bearer "+groq,"Content-Type":"application/json"};
+  const preferred=Deno.env.get("GROQ_MODEL")||"openai/gpt-oss-20b";
+  const request=(model:string)=>fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers,body:JSON.stringify({model,messages,temperature:.2,max_tokens:900})});
+  let ai=await request(preferred);
+  // Recover automatically if an old/decommissioned GROQ_MODEL secret causes a 404.
+  if(ai.status===404&&preferred!=="openai/gpt-oss-20b")ai=await request("openai/gpt-oss-20b");
+  if(!ai.ok){
+   const detail=clean(await ai.text(),350);
+   throw new Error("Groq AI request failed ("+ai.status+"): "+detail);
+  }
   const j=await ai.json();return j.choices?.[0]?.message?.content||"No response.";
  };
  const publicSearch=async(q:string)=>{
