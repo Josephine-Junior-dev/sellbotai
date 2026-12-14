@@ -51,6 +51,13 @@ body{background:#f3f6f8;color:#172633;font-family:Inter,ui-sans-serif,system-ui,
 .supplier-catalog-panel{margin-top:14px}
 #featuredTruckParts{display:none!important}
 @media(max-width:600px){.primary-nav{display:flex;gap:6px}.primary-nav>button,.nav-more summary{padding:9px 11px;font-size:12px}.nav-more-menu{right:0;position:fixed;top:auto;margin-top:6px;right:12px;max-width:calc(100vw - 24px)}.market-discovery{padding:13px}.quick-category{min-height:90px}}
+
+/* Ensure More is obvious and visible on narrow mobile screens */
+.primary-nav{display:flex!important;flex-wrap:wrap!important;overflow:visible!important;gap:7px!important}
+.nav-more{display:block!important;visibility:visible!important;opacity:1!important;position:relative!important;z-index:90}
+.nav-more summary{display:block!important;min-width:76px;text-align:center;background:#193c52!important;color:#fff!important;border:1px solid #193c52!important;font-size:13px;font-weight:900!important;padding:11px 15px!important}
+.nav-more-menu{z-index:9999!important}
+@media(max-width:600px){.primary-nav{justify-content:flex-start!important}.nav-more summary{padding:10px 13px!important}}
 </style></head><body><div class="wrap"><header class="top"><div><div class="brand">TruckParts<span> AI</span></div><div class="muted small">GLOBAL HEAVY-TRUCK PARTS SOURCING NETWORK</div></div><div class="actions"><span id="userState" class="badge">Browsing as guest</span><button class="btn alt" id="authOpen">Sign in / Register</button><button class="btn alt hidden" id="signOut">Sign out</button><button class="btn" data-section="cart">Cart <span id="cartCount" class="count">0</span></button></div></header>
 <section class="hero market-hero">
  <div class="hero-copy"><div class="eyebrow">THE HEAVY-DUTY PARTS MARKETPLACE</div><h1>Find the right truck part. <em>Without the runaround.</em></h1><p>Shop truck parts from suppliers, compare listings and use AI sourcing when the part is hard to find.</p>
